@@ -109,6 +109,12 @@ export const testConnectorOperationSchema = z.object({
   allowWrite: z.boolean().default(false),
 });
 
+/** Probar una operación sin guardarla: el borrador viaja en la petición. */
+export const testConnectorDraftSchema = testConnectorOperationSchema.extend({
+  operation: connectorOperationInputSchema,
+});
+export type ConnectorDraftTest = z.input<typeof testConnectorDraftSchema>;
+
 /** Importar operaciones de OpenAPI 3: la especificación pegada o su URL (https). */
 export const connectorOpenApiImportSchema = z
   .object({
@@ -144,6 +150,8 @@ export type ConnectorTestResult = {
   text: string;
   /** Sin responseMap: aviso «define los campos a devolver». */
   mapped: boolean;
+  /** Solo en pruebas: el JSON completo, para elegir campos (si no es enorme). */
+  raw?: string;
 };
 
 /** Plantillas de inicio (§10.2): solo nombres, descripciones y esquemas de ejemplo. */

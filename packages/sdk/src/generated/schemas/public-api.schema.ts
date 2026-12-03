@@ -178,4 +178,4 @@ export interface PublicConnectorCallLog {
 }
 
 /** `POST /v1/connectors/:id/operations/:operationId/test`: `text` es lo que leería la IA. */
-export type PublicConnectorTestResult = ConnectorTestResult;
+export type PublicConnectorTestResult = Omit<ConnectorTestResult, 'raw'>;
