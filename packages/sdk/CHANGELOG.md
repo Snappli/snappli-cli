@@ -1,5 +1,11 @@
 # @snappli/sdk
 
+## 0.3.1
+
+### Patch Changes
+
+- db11e71: Sincroniza los tipos de conectores con el backend. La prueba por API pública no cambia: devuelve `text`, no la respuesta completa.
+
 ## 0.3.0
 
 ### Minor Changes
