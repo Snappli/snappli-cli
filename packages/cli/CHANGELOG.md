@@ -1,5 +1,16 @@
 # @snappli/cli
 
+## 0.4.0
+
+### Minor Changes
+
+- 5e5ed59: Crear o completar contactos por la API: `client.contacts.upsert()` en el SDK (con `idempotencyKey` opcional), `snappli contacts upsert --file contacto.json --yes` en el CLI y la herramienta MCP `snappli_upsert_contact` (solo con `SNAPPLI_ALLOW_WRITE=1`). Necesita una key con el permiso `contacts:write`. Si ya existe un contacto con ese teléfono (o email), solo se completan sus campos vacíos.
+
+### Patch Changes
+
+- Updated dependencies [5e5ed59]
+  - @snappli/sdk@0.4.0
+
 ## 0.3.1
 
 ### Patch Changes
