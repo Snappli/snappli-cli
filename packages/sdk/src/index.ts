@@ -1,6 +1,7 @@
 export {
   type ConnectorTestInput,
   type Contact,
+  type ContactFileInput,
   type ContactListParams,
   type ContactUpsertOptions,
   maskApiKey,
@@ -50,6 +51,7 @@ export {
   type PublicConnectorCallLog,
   type PublicConnectorOperation,
   type PublicConnectorTestResult,
+  type PublicContactFileResult,
   type PublicContactUpsertInput,
   type PublicContactUpsertResult,
   type PublicContactWarning,
