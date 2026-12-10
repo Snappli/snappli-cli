@@ -61,6 +61,44 @@ describe('Snappli', () => {
     expect(calls[1]?.headers).not.toHaveProperty('Idempotency-Key');
   });
 
+  it('contacts.uploadFile: multipart con el archivo y sin Content-Type propio', async () => {
+    const calls: Array<{
+      url: string;
+      method: string;
+      headers: Record<string, string>;
+      body: unknown;
+    }> = [];
+    const fetcher = (async (url: URL, init: RequestInit) => {
+      calls.push({
+        url: String(url),
+        method: String(init.method),
+        headers: init.headers as Record<string, string>,
+        body: init.body,
+      });
+      return Response.json({ key: 'doc', file: { status: 'PENDING' } });
+    }) as unknown as typeof fetch;
+    const snappli = new Snappli(KEY, { baseUrl: 'http://api.test', fetch: fetcher });
+
+    const result = await snappli.contacts.uploadFile('c 1', 'doc', {
+      data: new Uint8Array([37, 80, 68, 70]),
+      fileName: 'cedula.pdf',
+      mimeType: 'application/pdf',
+    });
+
+    expect(result).toMatchObject({ key: 'doc', file: { status: 'PENDING' } });
+    expect(calls[0]).toMatchObject({
+      method: 'POST',
+      url: 'http://api.test/api/v1/contacts/c%201/files/doc',
+    });
+    // fetch pone el Content-Type con el separador del multipart.
+    expect(calls[0]?.headers).not.toHaveProperty('Content-Type');
+    const form = calls[0]?.body as FormData;
+    const file = form.get('file') as File;
+    expect(file.name).toBe('cedula.pdf');
+    expect(file.type).toBe('application/pdf');
+    expect(file.size).toBe(4);
+  });
+
   it('convierte 409 y 422 en errores con código propio', async () => {
     for (const [status, code] of [
       [409, 'conflict'],

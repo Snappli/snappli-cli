@@ -18,6 +18,7 @@ import {
   testConnectorOperation,
   testWebhook,
   triggerWebhook,
+  uploadContactFile,
   upsertContact,
   verifySignature,
   WEBHOOK_EVENT_TYPES,
@@ -455,6 +456,34 @@ export function createMcpServer({ env, version, fetch: fetcher }: McpOptions): M
           ...contact
         }: { idempotency_key?: string } & Record<string, unknown>) =>
           upsertContact(await keyed(), contact, { allowWrite, idempotencyKey: idempotency_key }),
+      ),
+    );
+
+    server.registerTool(
+      'snappli_upload_contact_file',
+      {
+        title: 'Subir el archivo de un contacto',
+        description: `${KEY_NOTE} con contacts:write. Sube un archivo local (PDF, JPG, PNG, WebP o HEIC) al campo de archivo de un contacto. Queda pendiente de revisión en el panel; si el campo ya tiene un archivo aprobado, falla (409). Escribe de verdad en Snappli.`,
+        inputSchema: {
+          contact_id: z
+            .string()
+            .describe('Id del contacto (el que devuelve snappli_upsert_contact).'),
+          field_key: z.string().describe('Clave del campo de archivo.'),
+          path: z.string().describe('Ruta del archivo en esta máquina.'),
+          mime_type: z.string().optional().describe('Solo si no se deduce de la extensión.'),
+        },
+        annotations: { destructiveHint: false, openWorldHint: true },
+      },
+      tool(
+        async (args: { contact_id: string; field_key: string; path: string; mime_type?: string }) =>
+          uploadContactFile(await keyed(), {
+            contactId: args.contact_id,
+            fieldKey: args.field_key,
+            file: args.path,
+            mimeType: args.mime_type,
+            cwd: process.cwd(),
+            allowWrite,
+          }),
       ),
     );
   }

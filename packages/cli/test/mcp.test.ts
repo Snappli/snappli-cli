@@ -1,3 +1,6 @@
+import { mkdtemp, writeFile } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
 import { describe, expect, it } from 'vitest';
@@ -42,7 +45,13 @@ describe('servidor MCP', () => {
     expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(READ);
     const { client: writer } = await connect({ SNAPPLI_ALLOW_WRITE: '1' });
     expect((await writer.listTools()).tools.map((t) => t.name).sort()).toEqual(
-      [...READ, 'snappli_retry_delivery', 'snappli_test_webhook', 'snappli_upsert_contact'].sort(),
+      [
+        ...READ,
+        'snappli_retry_delivery',
+        'snappli_test_webhook',
+        'snappli_upload_contact_file',
+        'snappli_upsert_contact',
+      ].sort(),
     );
   });
 
@@ -53,7 +62,7 @@ describe('servidor MCP', () => {
     const idempotencyKeys: Array<string | undefined> = [];
     const fetcher = (async (url: URL, init: RequestInit) => {
       urls.push(`${init.method} ${String(url)}`);
-      bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
+      bodies.push(typeof init.body === 'string' ? JSON.parse(init.body) : undefined);
       idempotencyKeys.push((init.headers as Record<string, string>)['Idempotency-Key']);
       expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${key}`);
       return Response.json({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 1 } });
@@ -83,6 +92,23 @@ describe('servidor MCP', () => {
     expect(bodies.at(-1)).toMatchObject({ firstName: 'Ana', source: 'linkeate:form-1' });
     expect(bodies.at(-1)).not.toHaveProperty('idempotency_key');
     expect(idempotencyKeys.at(-1)).toBe('envio-1');
+
+    const dir = await mkdtemp(join(tmpdir(), 'snappli-mcp-'));
+    const pdf = join(dir, 'cedula.pdf');
+    await writeFile(pdf, '%PDF');
+    const uploaded = await call('snappli_upload_contact_file', {
+      contact_id: 'c_1',
+      field_key: 'doc',
+      path: pdf,
+    });
+    expect(uploaded.isError).toBe(false);
+    expect(urls.at(-1)).toBe('POST http://api.test/api/v1/contacts/c_1/files/doc');
+    const missingFile = await call('snappli_upload_contact_file', {
+      contact_id: 'c_1',
+      field_key: 'doc',
+      path: join(dir, 'no-existe.pdf'),
+    });
+    expect(missingFile.value.error.code).toBe('file_not_found');
 
     const invalid = await call('snappli_upsert_contact', { firstName: 'Ana', source: 's' });
     expect(invalid.isError).toBe(true);

@@ -2,7 +2,7 @@ import { randomBytes } from 'node:crypto';
 import { appendFile, readFile, writeFile } from 'node:fs/promises';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
-import { resolve } from 'node:path';
+import { basename, extname, resolve } from 'node:path';
 import {
   API_KEY_SCOPES,
   CONNECTOR_RESPONSE_MAX_BYTES,
@@ -883,6 +883,57 @@ export async function upsertContact(
     parsed.data,
     options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {},
   );
+}
+
+const CONTACT_FILE_TYPES: Record<string, string> = {
+  '.pdf': 'application/pdf',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.png': 'image/png',
+  '.webp': 'image/webp',
+  '.heic': 'image/heic',
+  '.heif': 'image/heif',
+};
+
+/**
+ * Sube un archivo local al campo de archivo de un contacto (`POST /v1/contacts/:id/files/:campo`).
+ * Queda pendiente de revisión en el panel; uno ya aprobado no se pisa (409).
+ */
+export async function uploadContactFile(
+  client: Snappli,
+  params: {
+    contactId: string | undefined;
+    fieldKey: string | undefined;
+    file: string | undefined;
+    mimeType?: string | undefined;
+    cwd: string;
+    allowWrite: boolean;
+  },
+) {
+  const contactId = requireId(params.contactId, 'el id del contacto');
+  const fieldKey = requireId(params.fieldKey, 'la clave del campo de archivo');
+  if (!params.allowWrite) throw new CliError(`Esto ${WRITES_CONTACT}`, 'write_not_allowed');
+  if (!params.file) throw new CliError('Falta --file <archivo>.', 'missing_file');
+
+  const path = resolve(params.cwd, params.file);
+  const mimeType = params.mimeType ?? CONTACT_FILE_TYPES[extname(path).toLowerCase()];
+  if (!mimeType) {
+    throw new CliError(
+      `No sé el tipo de ${params.file}. Admite ${Object.keys(CONTACT_FILE_TYPES).join(', ')}, o indica --mime.`,
+      'invalid_arguments',
+    );
+  }
+  let data: Buffer;
+  try {
+    data = await readFile(path);
+  } catch {
+    throw new CliError(`No se pudo leer ${params.file}.`, 'file_not_found');
+  }
+  return client.contacts.uploadFile(contactId, fieldKey, {
+    data,
+    fileName: basename(path),
+    mimeType,
+  });
 }
 
 /** Qué rellenaría el mapeo guardado de la integración con esa respuesta. */

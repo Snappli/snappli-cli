@@ -25,6 +25,7 @@ import {
   testConnectorOperation,
   testWebhook,
   triggerWebhook,
+  uploadContactFile,
   upsertContact,
   verifySignature,
   webhookExample,
@@ -86,6 +87,8 @@ Con API key (snappli login, SNAPPLI_API_KEY o --api-key; cada comando pide un pe
                                      Reintenta una entrega: llega a la URL real       (webhooks:test)
   snappli contacts upsert --file c.json [--idempotency-key k] --yes
                                      Crea el contacto o completa los campos vacíos del existente (contacts:write)
+  snappli contacts upload <contactId> <campo> --file doc.pdf [--mime tipo] --yes
+                                     Sube el archivo de un campo de archivo del contacto (contacts:write)
   snappli connectors list / get <id> Conectores y operaciones, sin secretos           (connectors:read)
   snappli connectors logs <id>       Últimas 50 llamadas (de la IA y de pruebas)      (connectors:read)
   snappli connectors test <id> <operación> [--args a.json] [--bound b.json] [--allow-write]
@@ -142,6 +145,7 @@ const OPTIONS = {
   data: { type: 'string' },
   'event-id': { type: 'string' },
   'idempotency-key': { type: 'string' },
+  mime: { type: 'string' },
   connector: { type: 'string' },
   yes: { type: 'boolean', short: 'y' },
   map: { type: 'string' },
@@ -401,6 +405,19 @@ export async function run(argv: string[], io: Io, version: string): Promise<numb
         print(result);
         return 0;
       }
+
+      case 'contacts upload':
+        print(
+          await uploadContactFile((await keyed()).client, {
+            contactId: arg,
+            fieldKey: arg2,
+            file: values.file,
+            mimeType: values.mime,
+            cwd: io.cwd,
+            allowWrite: values.yes ?? false,
+          }),
+        );
+        return 0;
 
       case 'connectors list':
         print(await listConnectors((await keyed()).client));

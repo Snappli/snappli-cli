@@ -52,6 +52,12 @@ function fakeApi(req: Received, res: ServerResponse) {
       missingScopes: ['webhooks:test'],
     });
   }
+  if (route === 'POST /api/v1/contacts/c_1/files/doc_identidad') {
+    return json(res, 200, { key: 'doc_identidad', file: { status: 'PENDING', size: 4 } });
+  }
+  if (route === 'POST /api/v1/contacts/c_2/files/doc_identidad') {
+    return json(res, 409, { statusCode: 409, message: 'Este campo ya tiene un archivo aprobado.' });
+  }
   if (route === 'POST /api/v1/contacts') {
     const body = JSON.parse(req.body) as { phone?: string };
     return json(res, body.phone === '+593111111111' ? 200 : 201, {
@@ -248,6 +254,62 @@ describe('webhooks con key', () => {
     });
     expect(JSON.parse(existing.stdout)).toMatchObject({ created: false });
     expect(server.received.at(-1)?.headers).not.toHaveProperty('idempotency-key');
+  });
+
+  it('contacts upload exige --yes y no llama a la API sin él', async () => {
+    const { server, env, base } = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'snappli-upload-'));
+    await writeFile(join(dir, 'cedula.pdf'), '%PDF');
+    const result = await cli(
+      ['contacts', 'upload', 'c_1', 'doc_identidad', '--file', 'cedula.pdf', ...base],
+      { env: { ...env, SNAPPLI_API_KEY: KEY }, cwd: dir },
+    );
+    expect(result.error().code).toBe('write_not_allowed');
+    expect(server.received).toHaveLength(0);
+  });
+
+  it('contacts upload manda el archivo en multipart con su nombre y tipo', async () => {
+    const { server, env, base } = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'snappli-upload-'));
+    await writeFile(join(dir, 'cedula.pdf'), '%PDF');
+    const result = await cli(
+      ['contacts', 'upload', 'c_1', 'doc_identidad', '--file', 'cedula.pdf', '--yes', ...base],
+      { env: { ...env, SNAPPLI_API_KEY: KEY }, cwd: dir },
+    );
+    expect(result.code).toBe(0);
+    expect(JSON.parse(result.stdout)).toMatchObject({ key: 'doc_identidad' });
+    const sent = server.received.at(-1);
+    expect(sent?.headers['content-type']).toMatch(/^multipart\/form-data; boundary=/);
+    expect(sent?.body).toContain('filename="cedula.pdf"');
+    expect(sent?.body).toContain('Content-Type: application/pdf');
+    expect(sent?.body).toContain('%PDF');
+  });
+
+  it('contacts upload: tipo desconocido, archivo inexistente y archivo ya aprobado', async () => {
+    const { server, env, base } = await setup();
+    const keyEnv = { ...env, SNAPPLI_API_KEY: KEY };
+    const dir = await mkdtemp(join(tmpdir(), 'snappli-upload-'));
+    await writeFile(join(dir, 'datos.xyz'), 'x');
+    await writeFile(join(dir, 'cedula.pdf'), '%PDF');
+
+    const unknown = await cli(
+      ['contacts', 'upload', 'c_1', 'doc_identidad', '--file', 'datos.xyz', '--yes', ...base],
+      { env: keyEnv, cwd: dir },
+    );
+    expect(unknown.error().code).toBe('invalid_arguments');
+    const missing = await cli(
+      ['contacts', 'upload', 'c_1', 'doc_identidad', '--file', 'no-existe.pdf', '--yes', ...base],
+      { env: keyEnv, cwd: dir },
+    );
+    expect(missing.error().code).toBe('file_not_found');
+    expect(server.received).toHaveLength(0);
+
+    const approved = await cli(
+      ['contacts', 'upload', 'c_2', 'doc_identidad', '--file', 'cedula.pdf', '--yes', ...base],
+      { env: keyEnv, cwd: dir },
+    );
+    expect(approved.code).toBe(1);
+    expect(approved.error()).toMatchObject({ code: 'conflict' });
   });
 
   it('403 con el permiso que falta y 429 con Retry-After', async () => {

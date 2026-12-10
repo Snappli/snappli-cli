@@ -131,6 +131,19 @@ export interface PublicContactUpsertResult {
   warnings: PublicContactWarning[];
 }
 
+/** `POST /v1/contacts/:id/files/:fieldKey`: el archivo queda pendiente de revisión en el panel. */
+export interface PublicContactFileResult {
+  /** Clave del campo de archivo. */
+  key: string;
+  file: {
+    status: 'PENDING' | 'APPROVED' | 'REJECTED';
+    mimeType: string;
+    size: number;
+    fileName: string | null;
+    uploadedAt: string;
+  };
+}
+
 /** Peticiones por minuto y key en la API pública. */
 export const PUBLIC_API_RATE_LIMIT_PER_MIN = 120;
 

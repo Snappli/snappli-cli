@@ -7,6 +7,7 @@ import type {
   PublicConnector,
   PublicConnectorCallLog,
   PublicConnectorTestResult,
+  PublicContactFileResult,
   PublicContactUpsertInput,
   PublicContactUpsertResult,
   PublicWebhookDelivery,
@@ -43,6 +44,16 @@ export interface Contact {
 export interface ContactUpsertOptions {
   /** `Idempotency-Key`: un reintento con la misma clave y cuerpo devuelve la respuesta original. */
   idempotencyKey?: string;
+}
+
+/** Archivo a subir a un campo de archivo del contacto. */
+export interface ContactFileInput {
+  /** Contenido del archivo. */
+  data: Uint8Array | Blob;
+  /** Nombre que verá el equipo en el panel (por ejemplo `cedula.pdf`). */
+  fileName: string;
+  /** `application/pdf`, `image/jpeg`, `image/png`, `image/webp` o `image/heic`. */
+  mimeType: string;
 }
 
 export interface ContactListParams {
@@ -95,6 +106,16 @@ export class Snappli {
       input: PublicContactUpsertInput,
       options?: ContactUpsertOptions,
     ) => Promise<PublicContactUpsertResult>;
+    /**
+     * Sube el archivo de un campo de archivo del contacto (permiso `contacts:write`). Queda
+     * pendiente de revisión en el panel; si el campo ya tiene un archivo aprobado, falla con
+     * `conflict` (409). Reemplaza uno pendiente o rechazado.
+     */
+    uploadFile: (
+      contactId: string,
+      fieldKey: string,
+      file: ContactFileInput,
+    ) => Promise<PublicContactFileResult>;
   };
   /** Integraciones de webhook (permiso `webhooks:read`; `test` necesita `webhooks:test`). */
   readonly webhookIntegrations: {
@@ -155,6 +176,17 @@ export class Snappli {
             ? { headers: { 'Idempotency-Key': options.idempotencyKey } }
             : {}),
         }),
+      uploadFile: (contactId, fieldKey, file) => {
+        const form = new FormData();
+        const blob =
+          file.data instanceof Blob
+            ? file.data.slice(0, file.data.size, file.mimeType)
+            : new Blob([file.data], { type: file.mimeType });
+        form.set('file', blob, file.fileName);
+        return this.request('POST', `/v1/contacts/${path(contactId)}/files/${path(fieldKey)}`, {
+          form,
+        });
+      },
     };
     this.webhookIntegrations = {
       list: () => this.request('GET', '/v1/webhook-integrations'),
@@ -199,6 +231,8 @@ export class Snappli {
       query?: Record<string, unknown>;
       body?: unknown;
       headers?: Record<string, string>;
+      /** Cuerpo multipart: `fetch` pone el `Content-Type` con su separador. */
+      form?: FormData;
     } = {},
   ): Promise<T> {
     const url = new URL(`${this.baseUrl}/api${path}`);
@@ -219,6 +253,7 @@ export class Snappli {
           ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
+        ...(options.form ? { body: options.form } : {}),
         signal: AbortSignal.timeout(this.#timeoutMs),
       });
     } catch (error) {
