@@ -1,5 +1,11 @@
 # @snappli/sdk
 
+## 0.6.0
+
+### Minor Changes
+
+- 75eb2a8: Los avisos de `contacts.upsert` incluyen el código `INVALID_FIELD_VALUE`: un valor de `customFields` que no corresponde al tipo del campo no se guarda y se informa.
+
 ## 0.5.0
 
 ### Minor Changes
