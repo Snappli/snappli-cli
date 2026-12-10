@@ -11,6 +11,7 @@ import {
   isWebhookEvent,
   type PublicApiMe,
   previewResponseMapping,
+  publicContactUpsertSchema,
   readJsonPath,
   type Snappli,
   SnappliWebhookError,
@@ -854,6 +855,34 @@ export async function retryDelivery(client: Snappli, id: string | undefined, all
   const deliveryId = requireId(id, 'el id de la entrega');
   if (!allowWrite) throw new CliError(`El reintento ${REAL_SEND}`, 'write_not_allowed');
   return { deliveryId, ...(await client.webhookDeliveries.retry(deliveryId)) };
+}
+
+const WRITES_CONTACT =
+  'crea o modifica un contacto de verdad en tu organización de Snappli. Repite con --yes (CLI) o con SNAPPLI_ALLOW_WRITE=1 (MCP) si es lo que quieres.';
+
+/**
+ * `POST /v1/contacts`: crea el contacto o completa los campos vacíos del que ya existe (por
+ * teléfono o email). Valida el cuerpo antes de llamar a la API.
+ */
+export async function upsertContact(
+  client: Snappli,
+  input: unknown,
+  options: { allowWrite: boolean; idempotencyKey?: string | undefined },
+) {
+  if (!options.allowWrite) throw new CliError(`Esto ${WRITES_CONTACT}`, 'write_not_allowed');
+  const parsed = publicContactUpsertSchema.safeParse(input);
+  if (!parsed.success) {
+    throw new CliError(
+      `Contacto no válido: ${parsed.error.issues
+        .map((issue) => `${issue.path.join('.') || 'cuerpo'}: ${issue.message}`)
+        .join('; ')}.`,
+      'invalid_arguments',
+    );
+  }
+  return client.contacts.upsert(
+    parsed.data,
+    options.idempotencyKey ? { idempotencyKey: options.idempotencyKey } : {},
+  );
 }
 
 /** Qué rellenaría el mapeo guardado de la integración con esa respuesta. */

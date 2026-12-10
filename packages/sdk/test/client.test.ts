@@ -31,6 +31,50 @@ describe('Snappli', () => {
     expect(calls[0]?.headers.Authorization).toBe(`Bearer ${KEY}`);
   });
 
+  it('contacts.upsert: POST con el cuerpo y la Idempotency-Key solo si se indica', async () => {
+    const calls: Array<{
+      method: string;
+      url: string;
+      headers: Record<string, string>;
+      body: string;
+    }> = [];
+    const fetcher = (async (url: URL, init: RequestInit) => {
+      calls.push({
+        method: String(init.method),
+        url: String(url),
+        headers: init.headers as Record<string, string>,
+        body: String(init.body),
+      });
+      return Response.json({ created: true, contact: { id: 'c1' }, warnings: [] }, { status: 201 });
+    }) as unknown as typeof fetch;
+    const snappli = new Snappli(KEY, { baseUrl: 'http://api.test', fetch: fetcher });
+    const input = { firstName: 'Ana', phone: '+593999999999', source: 'linkeate:form-1' };
+
+    const result = await snappli.contacts.upsert(input, { idempotencyKey: 'envio-42' });
+    await snappli.contacts.upsert(input);
+
+    expect(result).toMatchObject({ created: true, contact: { id: 'c1' } });
+    expect(calls[0]).toMatchObject({ method: 'POST', url: 'http://api.test/api/v1/contacts' });
+    expect(JSON.parse(calls[0]?.body ?? '')).toEqual(input);
+    expect(calls[0]?.headers['Idempotency-Key']).toBe('envio-42');
+    expect(calls[0]?.headers['Content-Type']).toBe('application/json');
+    expect(calls[1]?.headers).not.toHaveProperty('Idempotency-Key');
+  });
+
+  it('convierte 409 y 422 en errores con código propio', async () => {
+    for (const [status, code] of [
+      [409, 'conflict'],
+      [422, 'unprocessable'],
+    ] as const) {
+      const fetcher = (async () =>
+        Response.json({ statusCode: status, message: 'x' }, { status })) as unknown as typeof fetch;
+      await expect(new Snappli(KEY, { fetch: fetcher }).contacts.get('x')).rejects.toMatchObject({
+        code,
+        status,
+      });
+    }
+  });
+
   it('convierte los errores de la API', async () => {
     const fetcher = (async () =>
       Response.json(
