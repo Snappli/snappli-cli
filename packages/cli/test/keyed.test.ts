@@ -52,6 +52,14 @@ function fakeApi(req: Received, res: ServerResponse) {
       missingScopes: ['webhooks:test'],
     });
   }
+  if (route === 'POST /api/v1/contacts') {
+    const body = JSON.parse(req.body) as { phone?: string };
+    return json(res, body.phone === '+593111111111' ? 200 : 201, {
+      created: body.phone !== '+593111111111',
+      contact: { id: 'c_1' },
+      warnings: [],
+    });
+  }
   if (route === 'POST /api/v1/webhook-deliveries/d_1/retry') {
     return json(
       res,
@@ -85,7 +93,7 @@ describe('login, whoami y logout', () => {
     expect(result.json()).toMatchObject({
       organization: { name: 'Demo' },
       apiKey: { key: `${KEY.slice(0, 12)}…`, scopes: ['contacts:read', 'webhooks:read'] },
-      missingScopes: ['webhooks:test', 'connectors:read', 'connectors:test'],
+      missingScopes: ['contacts:write', 'webhooks:test', 'connectors:read', 'connectors:test'],
     });
     const file = configFile(env);
     expect(JSON.parse(await readFile(file, 'utf8'))).toEqual({ apiKey: KEY, apiUrl: server.url });
@@ -191,6 +199,55 @@ describe('webhooks con key', () => {
       expect(result.error().code).toBe('write_not_allowed');
     }
     expect(server.received).toHaveLength(0);
+  });
+
+  it('contacts upsert exige --yes y no llama a la API sin él', async () => {
+    const { server, env, base } = await setup();
+    const dir = await mkdtemp(join(tmpdir(), 'snappli-contact-'));
+    const file = join(dir, 'c.json');
+    await writeFile(
+      file,
+      JSON.stringify({ firstName: 'Ana', phone: '+593999999999', source: 'linkeate:form-1' }),
+    );
+    const result = await cli(['contacts', 'upsert', '--file', file, ...base], {
+      env: { ...env, SNAPPLI_API_KEY: KEY },
+    });
+    expect(result.error().code).toBe('write_not_allowed');
+    expect(server.received).toHaveLength(0);
+  });
+
+  it('contacts upsert valida el contacto antes de llamar a la API', async () => {
+    const { server, env, base } = await setup();
+    const result = await cli(['contacts', 'upsert', '--file', '-', '--yes', ...base], {
+      env: { ...env, SNAPPLI_API_KEY: KEY },
+      stdin: JSON.stringify({ firstName: 'Ana', phone: '0999', source: 's' }),
+    });
+    expect(result.code).toBe(1);
+    expect(result.error()).toMatchObject({ code: 'invalid_arguments' });
+    expect(result.error().message).toContain('E.164');
+    expect(server.received).toHaveLength(0);
+  });
+
+  it('contacts upsert crea o completa y manda la Idempotency-Key', async () => {
+    const { server, env, base } = await setup();
+    const keyEnv = { ...env, SNAPPLI_API_KEY: KEY };
+    const created = await cli(
+      ['contacts', 'upsert', '--file', '-', '--yes', '--idempotency-key', 'envio-1', ...base],
+      {
+        env: keyEnv,
+        stdin: JSON.stringify({ firstName: 'Ana', phone: '+593999999999', source: 'linkeate:f1' }),
+      },
+    );
+    expect(created.code).toBe(0);
+    expect(JSON.parse(created.stdout)).toMatchObject({ created: true, contact: { id: 'c_1' } });
+    expect(server.received.at(-1)?.headers['idempotency-key']).toBe('envio-1');
+
+    const existing = await cli(['contacts', 'upsert', '--file', '-', '--yes', ...base], {
+      env: keyEnv,
+      stdin: JSON.stringify({ firstName: 'Ana', phone: '+593111111111', source: 'linkeate:f1' }),
+    });
+    expect(JSON.parse(existing.stdout)).toMatchObject({ created: false });
+    expect(server.received.at(-1)?.headers).not.toHaveProperty('idempotency-key');
   });
 
   it('403 con el permiso que falta y 429 con Retry-After', async () => {

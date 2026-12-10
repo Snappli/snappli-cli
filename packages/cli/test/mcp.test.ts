@@ -23,7 +23,7 @@ async function connect(env: Record<string, string> = {}, fetcher?: typeof fetch)
 }
 
 describe('servidor MCP', () => {
-  it('registra las herramientas; probar y reintentar solo con SNAPPLI_ALLOW_WRITE=1', async () => {
+  it('registra las herramientas; probar, reintentar y escribir contactos solo con SNAPPLI_ALLOW_WRITE=1', async () => {
     const READ = [
       'snappli_account',
       'snappli_check_connector_response',
@@ -42,15 +42,19 @@ describe('servidor MCP', () => {
     expect((await client.listTools()).tools.map((t) => t.name).sort()).toEqual(READ);
     const { client: writer } = await connect({ SNAPPLI_ALLOW_WRITE: '1' });
     expect((await writer.listTools()).tools.map((t) => t.name).sort()).toEqual(
-      [...READ, 'snappli_retry_delivery', 'snappli_test_webhook'].sort(),
+      [...READ, 'snappli_retry_delivery', 'snappli_test_webhook', 'snappli_upsert_contact'].sort(),
     );
   });
 
   it('herramientas con key: usan SNAPPLI_API_KEY y avisan si falta', async () => {
     const key = `sk_${'d4'.repeat(24)}`;
     const urls: string[] = [];
+    const bodies: unknown[] = [];
+    const idempotencyKeys: Array<string | undefined> = [];
     const fetcher = (async (url: URL, init: RequestInit) => {
       urls.push(`${init.method} ${String(url)}`);
+      bodies.push(init.body ? JSON.parse(String(init.body)) : undefined);
+      idempotencyKeys.push((init.headers as Record<string, string>)['Idempotency-Key']);
       expect((init.headers as Record<string, string>).Authorization).toBe(`Bearer ${key}`);
       return Response.json({ data: [], meta: { total: 0, page: 1, limit: 20, totalPages: 1 } });
     }) as unknown as typeof fetch;
@@ -67,6 +71,22 @@ describe('servidor MCP', () => {
       'GET http://api.test/api/v1/webhook-deliveries?webhookIntegrationId=wh&status=FAILED',
       'POST http://api.test/api/v1/webhook-deliveries/d_1/retry',
     ]);
+
+    const created = await call('snappli_upsert_contact', {
+      firstName: 'Ana',
+      phone: '+593999999999',
+      source: 'linkeate:form-1',
+      idempotency_key: 'envio-1',
+    });
+    expect(created.isError).toBe(false);
+    expect(urls.at(-1)).toBe('POST http://api.test/api/v1/contacts');
+    expect(bodies.at(-1)).toMatchObject({ firstName: 'Ana', source: 'linkeate:form-1' });
+    expect(bodies.at(-1)).not.toHaveProperty('idempotency_key');
+    expect(idempotencyKeys.at(-1)).toBe('envio-1');
+
+    const invalid = await call('snappli_upsert_contact', { firstName: 'Ana', source: 's' });
+    expect(invalid.isError).toBe(true);
+    expect(invalid.value.error.code).toBe('invalid_arguments');
 
     const { call: noKey } = await connect({ XDG_CONFIG_HOME: '/nonexistent-snappli' });
     const missing = await noKey('snappli_webhook_integrations', {});

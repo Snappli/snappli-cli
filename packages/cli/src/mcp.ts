@@ -18,6 +18,7 @@ import {
   testConnectorOperation,
   testWebhook,
   triggerWebhook,
+  upsertContact,
   verifySignature,
   WEBHOOK_EVENT_TYPES,
   webhookExample,
@@ -414,6 +415,47 @@ export function createMcpServer({ env, version, fetch: fetcher }: McpOptions): M
         annotations: { destructiveHint: false, openWorldHint: true },
       },
       tool(async ({ id }: { id: string }) => retryDelivery(await keyed(), id, allowWrite)),
+    );
+
+    server.registerTool(
+      'snappli_upsert_contact',
+      {
+        title: 'Crear o completar un contacto',
+        description: `${KEY_NOTE} con contacts:write. Crea el contacto en la organización o, si ya existe uno con ese teléfono (o, sin teléfono, ese email), completa solo sus campos vacíos sin pisar lo que ya tiene. Escribe de verdad en Snappli. Devuelve created (true si lo creó), el contacto y warnings (etiquetas que no existen, campos que ya tenían valor).`,
+        inputSchema: {
+          firstName: z.string().describe('Nombre.'),
+          source: z
+            .string()
+            .describe(
+              'Origen del contacto, hasta 60 caracteres (por ejemplo «linkeate:form-123»).',
+            ),
+          phone: z.string().optional().describe('Teléfono en formato E.164 (+593999999999).'),
+          email: z.string().optional().describe('Email. Hace falta teléfono o email.'),
+          lastName: z.string().optional(),
+          language: z.string().optional(),
+          countryCode: z.string().optional(),
+          customFields: z
+            .record(z.string(), z.unknown())
+            .optional()
+            .describe('Valores de campos personalizados, por la clave del campo.'),
+          tags: z
+            .array(z.string())
+            .optional()
+            .describe('Nombres de etiquetas que ya existan; las desconocidas se ignoran y avisan.'),
+          idempotency_key: z
+            .string()
+            .optional()
+            .describe('Un reintento con la misma clave y cuerpo devuelve la respuesta original.'),
+        },
+        annotations: { destructiveHint: false, idempotentHint: true, openWorldHint: true },
+      },
+      tool(
+        async ({
+          idempotency_key,
+          ...contact
+        }: { idempotency_key?: string } & Record<string, unknown>) =>
+          upsertContact(await keyed(), contact, { allowWrite, idempotencyKey: idempotency_key }),
+      ),
     );
   }
 

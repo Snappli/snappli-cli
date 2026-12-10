@@ -7,6 +7,8 @@ import type {
   PublicConnector,
   PublicConnectorCallLog,
   PublicConnectorTestResult,
+  PublicContactUpsertInput,
+  PublicContactUpsertResult,
   PublicWebhookDelivery,
   PublicWebhookDeliveryDetail,
   PublicWebhookIntegration,
@@ -36,6 +38,11 @@ export interface SnappliOptions {
 export interface Contact {
   id: string;
   [key: string]: unknown;
+}
+
+export interface ContactUpsertOptions {
+  /** `Idempotency-Key`: un reintento con la misma clave y cuerpo devuelve la respuesta original. */
+  idempotencyKey?: string;
 }
 
 export interface ContactListParams {
@@ -80,6 +87,14 @@ export class Snappli {
   readonly contacts: {
     list: (params?: ContactListParams) => Promise<PaginatedResponse<Contact>>;
     get: (id: string) => Promise<Contact>;
+    /**
+     * Crea el contacto o completa los campos vacíos del que ya existe con ese teléfono (o email).
+     * Necesita el permiso `contacts:write`. `created` dice si lo creó (201) o ya existía (200).
+     */
+    upsert: (
+      input: PublicContactUpsertInput,
+      options?: ContactUpsertOptions,
+    ) => Promise<PublicContactUpsertResult>;
   };
   /** Integraciones de webhook (permiso `webhooks:read`; `test` necesita `webhooks:test`). */
   readonly webhookIntegrations: {
@@ -133,6 +148,13 @@ export class Snappli {
     this.contacts = {
       list: (params = {}) => this.request('GET', '/v1/contacts', { query: { ...params } }),
       get: (id) => this.request('GET', `/v1/contacts/${path(id)}`),
+      upsert: (input, options = {}) =>
+        this.request('POST', '/v1/contacts', {
+          body: input,
+          ...(options.idempotencyKey
+            ? { headers: { 'Idempotency-Key': options.idempotencyKey } }
+            : {}),
+        }),
     };
     this.webhookIntegrations = {
       list: () => this.request('GET', '/v1/webhook-integrations'),
@@ -173,7 +195,11 @@ export class Snappli {
   async request<T>(
     method: string,
     path: string,
-    options: { query?: Record<string, unknown>; body?: unknown } = {},
+    options: {
+      query?: Record<string, unknown>;
+      body?: unknown;
+      headers?: Record<string, string>;
+    } = {},
   ): Promise<T> {
     const url = new URL(`${this.baseUrl}/api${path}`);
     for (const [key, value] of Object.entries(options.query ?? {})) {
@@ -189,6 +215,7 @@ export class Snappli {
           Authorization: `Bearer ${this.#apiKey}`,
           Accept: 'application/json',
           'User-Agent': this.#userAgent,
+          ...options.headers,
           ...(options.body !== undefined ? { 'Content-Type': 'application/json' } : {}),
         },
         ...(options.body !== undefined ? { body: JSON.stringify(options.body) } : {}),
@@ -217,6 +244,8 @@ const CODES: Record<number, string> = {
   401: 'unauthorized',
   403: 'forbidden',
   404: 'not_found',
+  409: 'conflict',
+  422: 'unprocessable',
   429: 'rate_limited',
 };
 

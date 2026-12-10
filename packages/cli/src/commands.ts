@@ -25,6 +25,7 @@ import {
   testConnectorOperation,
   testWebhook,
   triggerWebhook,
+  upsertContact,
   verifySignature,
   webhookExample,
   whoami,
@@ -83,6 +84,8 @@ Con API key (snappli login, SNAPPLI_API_KEY o --api-key; cada comando pide un pe
   snappli webhooks test <id> --yes   «Enviar prueba» del panel: llega a la URL real   (webhooks:test)
   snappli webhooks retry <deliveryId> --yes
                                      Reintenta una entrega: llega a la URL real       (webhooks:test)
+  snappli contacts upsert --file c.json [--idempotency-key k] --yes
+                                     Crea el contacto o completa los campos vacíos del existente (contacts:write)
   snappli connectors list / get <id> Conectores y operaciones, sin secretos           (connectors:read)
   snappli connectors logs <id>       Últimas 50 llamadas (de la IA y de pruebas)      (connectors:read)
   snappli connectors test <id> <operación> [--args a.json] [--bound b.json] [--allow-write]
@@ -138,6 +141,7 @@ const OPTIONS = {
   status: { type: 'string' },
   data: { type: 'string' },
   'event-id': { type: 'string' },
+  'idempotency-key': { type: 'string' },
   connector: { type: 'string' },
   yes: { type: 'boolean', short: 'y' },
   map: { type: 'string' },
@@ -381,6 +385,22 @@ export async function run(argv: string[], io: Io, version: string): Promise<numb
       case 'webhooks retry':
         print(await retryDelivery((await keyed()).client, arg, values.yes ?? false));
         return 0;
+
+      case 'contacts upsert': {
+        if (!values.file) {
+          throw new CliError(
+            'Falta --file <contacto.json> (o --file - para stdin).',
+            'missing_file',
+          );
+        }
+        const result = await upsertContact(
+          (await keyed()).client,
+          await readJson(io, values.file),
+          { allowWrite: values.yes ?? false, idempotencyKey: values['idempotency-key'] },
+        );
+        print(result);
+        return 0;
+      }
 
       case 'connectors list':
         print(await listConnectors((await keyed()).client));
