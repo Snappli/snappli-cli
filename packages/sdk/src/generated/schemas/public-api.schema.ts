@@ -117,7 +117,7 @@ export const publicContactUpsertSchema = z
 
 export type PublicContactUpsertInput = z.infer<typeof publicContactUpsertSchema>;
 
-export type PublicContactWarningCode = 'UNKNOWN_TAG' | 'FIELD_NOT_UPDATED';
+export type PublicContactWarningCode = 'UNKNOWN_TAG' | 'FIELD_NOT_UPDATED' | 'INVALID_FIELD_VALUE';
 
 export interface PublicContactWarning {
   code: PublicContactWarningCode;
