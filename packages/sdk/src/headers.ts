@@ -1,8 +1,6 @@
 /** `Headers` de fetch, `req.headers` de Node/Express o un objeto simple (cualquier mayúscula). */
 export type HeadersLike =
-  | Headers
-  | Record<string, string | string[] | undefined>
-  | Iterable<readonly [string, string]>;
+  Headers | Record<string, string | string[] | undefined> | Iterable<readonly [string, string]>;
 
 /** Valor de una cabecera sin importar mayúsculas; el primero si viene repetida. */
 export function getHeader(headers: HeadersLike, name: string): string | undefined {
