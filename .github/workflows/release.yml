@@ -39,7 +39,7 @@ jobs:
       - run: pnpm install --frozen-lockfile
 
       # Con changesets pendientes abre el PR "Version packages"; al integrarlo, publica.
-      - uses: changesets/action@v2.1.2
+      - uses: changesets/action@v2.2.0
         # v2: el token de GitHub va en github-token (por defecto el del workflow) y los commits y
         # tags se suben con la API de GitHub.
         with:
